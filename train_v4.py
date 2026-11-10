@@ -21,8 +21,8 @@ Level 1 (all out-of-fold, so a row's features never see its own label; each bloc
 Level 2: RandomForest + ExtraTrees + LogisticRegression blend, per-class multipliers tuned for macro F1.
 
 Modes:
-  --mode val   : hold out 15% of labelled rows as pseudo test set and report macro F1 on them
-  --mode final : train on all labelled rows, write the submission
+  mode val   : hold out 15% of labelled rows as pseudo test set and report macro F1 on them
+  mode final : train on all labelled rows, write the submission
 """
 import argparse, time, os, gc
 import numpy as np, pandas as pd, scipy.sparse as sp
@@ -60,7 +60,7 @@ def macro_f1(y, pred, k=5):
 os.makedirs(args.cache, exist_ok=True)
 blocks = [b for b in args.blocks.split(",") if b]
 
-# ===================================================================== DATA + SPLIT
+# DATA + SPLIT
 df = pd.read_csv(os.path.join(args.data, "train.csv"))
 if args.n:
     df = df.sample(args.n, random_state=SEED).sort_values("id").reset_index(drop=True)
@@ -80,7 +80,7 @@ folds = [(a, b) for a, b in skf.split(tr_idx, y_all[tr_idx])]   # positions insi
 Y5 = np.eye(5, dtype=np.float32)[y_all]
 KS = np.arange(1, 6)
 
-# ===================================================================== TEXT MATRICES (built lazily)
+# TEXT MATRICES (built lazily)
 _mats = {}
 TOK = r"(?u)\b\w+\b|[!?]"
 def mat(name):
@@ -103,7 +103,7 @@ def mat(name):
     log(f"built matrix {name} {M.shape} nnz={M.nnz:,}")
     return M
 
-# ===================================================================== LEVEL-1 FOLD FUNCTIONS
+# LEVEL-1 FOLD FUNCTIONS
 # each returns (predictions for the held-out fold rows, predictions for the apply rows)
 def fit_reg(XX, ra, rb, rap, alpha, iters):
     m = Ridge(alpha=alpha, solver="sparse_cg", tol=1e-3, max_iter=iters).fit(XX[ra], Y5[ra])
@@ -160,7 +160,7 @@ def run_block(name):
         z = np.load(path); return z["tr"], z["ap"]
     mname, fn, kw, post = BLOCKS[name]
     XX = mat(mname)
-    jobs = 1 if mname == "X3" else args.jobs                 # the big 1-3gram matrix: one fold at a time to save memory
+    jobs = 1 if mname == "X3" else args.jobs                 
     res = Parallel(n_jobs=jobs)(delayed(fn)(XX, tr_idx[a], tr_idx[b], ap_idx, **kw) for a, b in folds)
     out_tr = np.zeros((len(tr_idx), res[0][0].shape[1]), np.float32); out_ap = np.zeros((len(ap_idx), res[0][0].shape[1]), np.float32)
     for (a, b), (pb, pa) in zip(folds, res):
@@ -168,7 +168,7 @@ def run_block(name):
     out_tr, out_ap = post(out_tr).astype(np.float32), post(out_ap).astype(np.float32)
     np.savez(path, tr=out_tr, ap=out_ap)
     y = y_all[tr_idx]
-    if out_tr.shape[1] == 4:   # ordinal: predict class = number of thresholds passed
+    if out_tr.shape[1] == 4:   
         pr = (out_tr > 0.5).sum(1)
     else:
         pr = out_tr[:, :5].argmax(1)
@@ -192,7 +192,7 @@ for b in todo:
     gc.collect()
 _mats.clear(); gc.collect()
 
-# ===================================================================== TARGET ENCODINGS (OOF)
+# TARGET ENCODINGS (OOF)
 score = (y_all + 1).astype(float)
 prior = score[tr_idx].mean()
 prior_cls = np.bincount(y_all[tr_idx], minlength=5) / len(tr_idx)
@@ -222,7 +222,7 @@ for col, sh in [("reviewerID", 2.0), ("album_mbid", 5.0), ("artist_mbid", 5.0)]:
     t, a = encode(col, sh)
     add(t, a, [f"{col}_{s}" for s in ["mean", "n", "resid", "p1", "p2", "p3", "p4", "p5"]])
 
-# ===================================================================== REVIEWER TIME-NEIGHBOURS
+# REVIEWER TIME-NEIGHBOURS
 lab_val = np.full(N, np.nan); lab_val[tr_idx] = score[tr_idx]
 nb = pd.DataFrame({"rk": pd.factorize(df["reviewerID"])[0], "t": df["unixReviewTime"].values.astype(float),
                    "o": np.arange(N), "lab": lab_val})
@@ -243,7 +243,7 @@ NB[["prev_lab", "next_lab", "nb_mean"]] = NB[["prev_lab", "next_lab", "nb_mean"]
 NB[["gap_prev", "gap_next", "adj_prev", "adj_next"]] = NB[["gap_prev", "gap_next", "adj_prev", "adj_next"]].fillna(1e4)
 add(NB.values[tr_idx], NB.values[ap_idx], list(NB.columns))
 
-# ===================================================================== COUNTS + METADATA
+# COUNTS + METADATA
 cnts = pd.DataFrame({f"{c}_all": df.groupby(c)["id"].transform("size") for c in ["reviewerID", "album_mbid", "artist_mbid"]})
 rt, smm = df["reviewText"], df["summary"]
 meta = pd.DataFrame({
@@ -262,7 +262,7 @@ Ztr = np.hstack(feats_tr); Zap = np.hstack(feats_ap); ytr = y_all[tr_idx]
 n_ho = len(ho_idx); yho = y_all[ho_idx]
 log("level-1 matrix", Ztr.shape, "blocks:", ",".join(blocks))
 
-# ===================================================================== LEVEL 2
+# LEVEL 2
 def tune_weights(P, y, iters=3):
     w = np.ones(P.shape[1]); grid = np.exp(np.linspace(-1.0, 1.0, 41))
     best = macro_f1(y, (P * w).argmax(1))
