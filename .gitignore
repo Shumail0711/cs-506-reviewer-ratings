@@ -2,3 +2,9 @@
 *.csv
 /.venv/.DS_Store
 cache/
+.venv/
+cache/
+data/
+*.csv
+.DS_Store
+__pycache__/
